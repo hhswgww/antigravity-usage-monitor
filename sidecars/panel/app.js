@@ -613,7 +613,7 @@ return { SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KE
 })();
 
 // --- shared/telemetry-display-rules.mjs ---
-const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, resolveDualQuotaSlotData, scaleBucketsExact } = (() => {
+const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, formatCompactResetCountdown, resolveDualQuotaSlotData, scaleBucketsExact } = (() => {
 /**
  * @fileoverview 跨 Backend / Frontend / CLI 共用的纯展示阈值、紧凑格式化、第三方配额分池与精确整数缩放规则。
  */
@@ -851,14 +851,37 @@ function resolveCapsuleQuotaSlotPct(quotas, slotKey) {
 }
 
 /**
- * 解析当前活跃模型池（或兜底池）的 5h 与 7d（周）双窗口剩余百分比，用于顶栏双微缩进度条展示。
+ * 将 ISO 重置时间格式化为超紧凑倒计时（如 `2h15m`、`4d12h`、`42m`、`<1m`）。
+ *
+ * @param {string|null|undefined} resetIso
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+function formatCompactResetCountdown(resetIso, nowMs = Date.now()) {
+  if (!resetIso) return '';
+  const targetMs = Date.parse(String(resetIso));
+  if (!Number.isFinite(targetMs)) return '';
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return '0m';
+  if (diffMs < 60_000) return '<1m';
+  const totalMins = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMins / 1440);
+  const hours = Math.floor((totalMins % 1440) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
+/**
+ * 解析当前活跃模型池（或兜底池）的 5h 与 7d（周）双窗口剩余百分比及重置时间，用于顶栏双微缩进度条展示。
  *
  * @param {object|null|undefined} quotas
- * @returns {{ pct5h: number|null, pct7d: number|null, poolLabel: string }}
+ * @returns {{ pct5h: number|null, pct7d: number|null, resetTime5h: string|null, resetTime7d: string|null, poolLabel: string }}
  */
 function resolveDualQuotaSlotData(quotas) {
   if (!quotas || typeof quotas !== 'object') {
-    return { pct5h: null, pct7d: null, poolLabel: '' };
+    return { pct5h: null, pct7d: null, resetTime5h: null, resetTime7d: null, poolLabel: '' };
   }
   const activePool = quotas.activePool || null;
   const weekly = quotas.weekly || null;
@@ -871,6 +894,8 @@ function resolveDualQuotaSlotData(quotas) {
 
   let pct5h = clampInt(activePool?.remainingPct);
   let pct7d = clampInt(readPoolWeeklyRemainingPct(activePool));
+  let resetTime5h = activePool?.resetTime || null;
+  let resetTime7d = activePool?.weeklyResetTime || null;
   let poolLabel = String(activePool?.poolLabel || activePool?.family || '').trim();
 
   if (pct5h == null) {
@@ -878,6 +903,7 @@ function resolveDualQuotaSlotData(quotas) {
       const c = clampInt(p?.remainingPct);
       if (c != null) {
         pct5h = c;
+        if (!resetTime5h) resetTime5h = p?.resetTime || null;
         if (!poolLabel) poolLabel = String(p?.poolLabel || p?.family || '').trim();
         break;
       }
@@ -888,18 +914,24 @@ function resolveDualQuotaSlotData(quotas) {
     const wkCand = clampInt(weekly?.remainingPct);
     if (wkCand != null) {
       pct7d = wkCand;
+      if (!resetTime7d) resetTime7d = weekly?.resetTime || null;
     } else {
       for (const p of pools) {
         const c = clampInt(readPoolWeeklyRemainingPct(p));
         if (c != null) {
           pct7d = c;
+          if (!resetTime7d) resetTime7d = p?.weeklyResetTime || null;
           break;
         }
       }
     }
   }
 
-  return { pct5h, pct7d, poolLabel };
+  if (!resetTime7d && weekly?.resetTime) {
+    resetTime7d = weekly.resetTime;
+  }
+
+  return { pct5h, pct7d, resetTime5h, resetTime7d, poolLabel };
 }
 
 /**
@@ -951,7 +983,7 @@ function scaleBucketsExact(buckets, keys, targetTotal) {
   }
   return out;
 }
-return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, resolveDualQuotaSlotData, scaleBucketsExact };
+return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, formatCompactResetCountdown, resolveDualQuotaSlotData, scaleBucketsExact };
 })();
 
 // --- shared/window-bridge-protocol.mjs ---
@@ -20750,6 +20782,8 @@ function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumference)
     const isWarn = minPct != null && !isDanger && minPct <= 30;
     const toneFor = (v) =>
       v == null ? 'tone-muted' : v <= 15 ? 'tone-danger' : v <= 30 ? 'tone-warn' : 'tone-good';
+    const reset5h = formatCompactResetCountdown(dual?.resetTime5h);
+    const reset7d = formatCompactResetCountdown(dual?.resetTime7d);
     return {
       hidden: false,
       kind: 'dual_bars',
@@ -20763,12 +20797,14 @@ function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumference)
         pct: valid5h ? pct5h : 0,
         valid: valid5h,
         text: valid5h ? `${pct5h}%` : '--%',
+        resetText: reset5h,
         toneClass: toneFor(valid5h ? pct5h : null),
       },
       dual7d: {
         pct: valid7d ? pct7d : 0,
         valid: valid7d,
         text: valid7d ? `${pct7d}%` : '--%',
+        resetText: reset7d,
         toneClass: toneFor(valid7d ? pct7d : null),
       },
       toneClass: isDanger ? 'tone-danger' : isWarn ? 'tone-warn' : '',
@@ -25862,8 +25898,9 @@ function createCapsuleSlotNode(slotIndex, initialMetric) {
     const fill = h('span', { className: 'wm-dual-fill', style: 'width:0%' });
     const track = h('span', { className: 'wm-dual-track' }, [fill]);
     const pct = h('span', { className: 'wm-dual-pct', text: '--%' });
-    const row = h('span', { className: 'wm-dual-row' }, [lbl, track, pct]);
-    return { row, fill, pct };
+    const reset = h('span', { className: 'wm-dual-reset', hidden: true, text: '' });
+    const row = h('span', { className: 'wm-dual-row' }, [lbl, track, pct, reset]);
+    return { row, fill, pct, reset };
   };
   const dual5hRow = createDualRow('5h');
   const dual7dRow = createDualRow('7d');
@@ -25992,6 +26029,11 @@ function syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCtx) {
         rowRefs.fill.style.width = `${pctVal}%`;
         patchAttr(rowRefs.row, 'class', `wm-dual-row ${data?.toneClass || 'tone-muted'}`);
         patchText(rowRefs.pct, data?.text || '--%');
+        const resetStr = String(data?.resetText || '');
+        patchAttr(rowRefs.reset, 'hidden', !resetStr);
+        if (resetStr) {
+          patchText(rowRefs.reset, resetStr);
+        }
       };
       syncDualRow(slot.dual5hRow, pres.dual5h);
       syncDualRow(slot.dual7dRow, pres.dual7d);

@@ -24,6 +24,7 @@ import { OVERVIEW_METRIC_KEYS, TOPBAR_SLOT_KEYS } from '../../shared/settings-no
 import {
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
+  formatCompactResetCountdown,
   hasArgonWeeklyQuotaPool,
   resolveCapsuleQuotaSlotPct,
   resolveDualQuotaSlotData,
@@ -33,6 +34,7 @@ export {
   OVERVIEW_METRIC_KEYS,
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
+  formatCompactResetCountdown,
   hasArgonWeeklyQuotaPool,
 };
 export const CAPSULE_METRIC_KEYS = TOPBAR_SLOT_KEYS;
@@ -391,6 +393,8 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
     const isWarn = minPct != null && !isDanger && minPct <= 30;
     const toneFor = (v) =>
       v == null ? 'tone-muted' : v <= 15 ? 'tone-danger' : v <= 30 ? 'tone-warn' : 'tone-good';
+    const reset5h = formatCompactResetCountdown(dual?.resetTime5h);
+    const reset7d = formatCompactResetCountdown(dual?.resetTime7d);
     return {
       hidden: false,
       kind: 'dual_bars',
@@ -404,12 +408,14 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
         pct: valid5h ? pct5h : 0,
         valid: valid5h,
         text: valid5h ? `${pct5h}%` : '--%',
+        resetText: reset5h,
         toneClass: toneFor(valid5h ? pct5h : null),
       },
       dual7d: {
         pct: valid7d ? pct7d : 0,
         valid: valid7d,
         text: valid7d ? `${pct7d}%` : '--%',
+        resetText: reset7d,
         toneClass: toneFor(valid7d ? pct7d : null),
       },
       toneClass: isDanger ? 'tone-danger' : isWarn ? 'tone-warn' : '',

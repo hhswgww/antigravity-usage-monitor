@@ -358,8 +358,9 @@ export function createCapsuleSlotNode(slotIndex, initialMetric) {
     const fill = h('span', { className: 'wm-dual-fill', style: 'width:0%' });
     const track = h('span', { className: 'wm-dual-track' }, [fill]);
     const pct = h('span', { className: 'wm-dual-pct', text: '--%' });
-    const row = h('span', { className: 'wm-dual-row' }, [lbl, track, pct]);
-    return { row, fill, pct };
+    const reset = h('span', { className: 'wm-dual-reset', hidden: true, text: '' });
+    const row = h('span', { className: 'wm-dual-row' }, [lbl, track, pct, reset]);
+    return { row, fill, pct, reset };
   };
   const dual5hRow = createDualRow('5h');
   const dual7dRow = createDualRow('7d');
@@ -488,6 +489,11 @@ export function syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCt
         rowRefs.fill.style.width = `${pctVal}%`;
         patchAttr(rowRefs.row, 'class', `wm-dual-row ${data?.toneClass || 'tone-muted'}`);
         patchText(rowRefs.pct, data?.text || '--%');
+        const resetStr = String(data?.resetText || '');
+        patchAttr(rowRefs.reset, 'hidden', !resetStr);
+        if (resetStr) {
+          patchText(rowRefs.reset, resetStr);
+        }
       };
       syncDualRow(slot.dual5hRow, pres.dual5h);
       syncDualRow(slot.dual7dRow, pres.dual7d);

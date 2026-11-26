@@ -235,14 +235,37 @@ export function resolveCapsuleQuotaSlotPct(quotas, slotKey) {
 }
 
 /**
- * 解析当前活跃模型池（或兜底池）的 5h 与 7d（周）双窗口剩余百分比，用于顶栏双微缩进度条展示。
+ * 将 ISO 重置时间格式化为超紧凑倒计时（如 `2h15m`、`4d12h`、`42m`、`<1m`）。
+ *
+ * @param {string|null|undefined} resetIso
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function formatCompactResetCountdown(resetIso, nowMs = Date.now()) {
+  if (!resetIso) return '';
+  const targetMs = Date.parse(String(resetIso));
+  if (!Number.isFinite(targetMs)) return '';
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return '0m';
+  if (diffMs < 60_000) return '<1m';
+  const totalMins = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMins / 1440);
+  const hours = Math.floor((totalMins % 1440) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
+/**
+ * 解析当前活跃模型池（或兜底池）的 5h 与 7d（周）双窗口剩余百分比及重置时间，用于顶栏双微缩进度条展示。
  *
  * @param {object|null|undefined} quotas
- * @returns {{ pct5h: number|null, pct7d: number|null, poolLabel: string }}
+ * @returns {{ pct5h: number|null, pct7d: number|null, resetTime5h: string|null, resetTime7d: string|null, poolLabel: string }}
  */
 export function resolveDualQuotaSlotData(quotas) {
   if (!quotas || typeof quotas !== 'object') {
-    return { pct5h: null, pct7d: null, poolLabel: '' };
+    return { pct5h: null, pct7d: null, resetTime5h: null, resetTime7d: null, poolLabel: '' };
   }
   const activePool = quotas.activePool || null;
   const weekly = quotas.weekly || null;
@@ -255,6 +278,8 @@ export function resolveDualQuotaSlotData(quotas) {
 
   let pct5h = clampInt(activePool?.remainingPct);
   let pct7d = clampInt(readPoolWeeklyRemainingPct(activePool));
+  let resetTime5h = activePool?.resetTime || null;
+  let resetTime7d = activePool?.weeklyResetTime || null;
   let poolLabel = String(activePool?.poolLabel || activePool?.family || '').trim();
 
   if (pct5h == null) {
@@ -262,6 +287,7 @@ export function resolveDualQuotaSlotData(quotas) {
       const c = clampInt(p?.remainingPct);
       if (c != null) {
         pct5h = c;
+        if (!resetTime5h) resetTime5h = p?.resetTime || null;
         if (!poolLabel) poolLabel = String(p?.poolLabel || p?.family || '').trim();
         break;
       }
@@ -272,18 +298,24 @@ export function resolveDualQuotaSlotData(quotas) {
     const wkCand = clampInt(weekly?.remainingPct);
     if (wkCand != null) {
       pct7d = wkCand;
+      if (!resetTime7d) resetTime7d = weekly?.resetTime || null;
     } else {
       for (const p of pools) {
         const c = clampInt(readPoolWeeklyRemainingPct(p));
         if (c != null) {
           pct7d = c;
+          if (!resetTime7d) resetTime7d = p?.weeklyResetTime || null;
           break;
         }
       }
     }
   }
 
-  return { pct5h, pct7d, poolLabel };
+  if (!resetTime7d && weekly?.resetTime) {
+    resetTime7d = weekly.resetTime;
+  }
+
+  return { pct5h, pct7d, resetTime5h, resetTime7d, poolLabel };
 }
 
 /**

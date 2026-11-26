@@ -449,6 +449,20 @@
   color: var(--text-muted, #64748b);
 }
 
+.wm-dual-reset {
+  font-size: 8.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wm-dual-reset[hidden] {
+  display: none;
+}
+
 /* 缓存命中率槽位（固定预占宽度 44px 居中对齐） */
 .wm-seg-cache {
   width: 44px;
