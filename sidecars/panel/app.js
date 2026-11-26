@@ -36,6 +36,7 @@ const TOPBAR_SLOT_KEYS = Object.freeze([
   'argon_weekly',
   'claude_5h',
   'claude_weekly',
+  'quota_dual',
 ]);
 
 const DEFAULT_TOPBAR_SLOTS = Object.freeze(['tps', 'ttft', 'context']);
@@ -612,7 +613,7 @@ return { SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KE
 })();
 
 // --- shared/telemetry-display-rules.mjs ---
-const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact } = (() => {
+const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, resolveDualQuotaSlotData, scaleBucketsExact } = (() => {
 /**
  * @fileoverview 跨 Backend / Frontend / CLI 共用的纯展示阈值、紧凑格式化、第三方配额分池与精确整数缩放规则。
  */
@@ -850,6 +851,58 @@ function resolveCapsuleQuotaSlotPct(quotas, slotKey) {
 }
 
 /**
+ * 解析当前活跃模型池（或兜底池）的 5h 与 7d（周）双窗口剩余百分比，用于顶栏双微缩进度条展示。
+ *
+ * @param {object|null|undefined} quotas
+ * @returns {{ pct5h: number|null, pct7d: number|null, poolLabel: string }}
+ */
+function resolveDualQuotaSlotData(quotas) {
+  if (!quotas || typeof quotas !== 'object') {
+    return { pct5h: null, pct7d: null, poolLabel: '' };
+  }
+  const activePool = quotas.activePool || null;
+  const weekly = quotas.weekly || null;
+  const pools = Array.isArray(quotas.pools) ? quotas.pools : [];
+
+  const clampInt = (v) =>
+    v != null && Number.isFinite(Number(v))
+      ? Math.max(0, Math.min(100, Math.round(Number(v))))
+      : null;
+
+  let pct5h = clampInt(activePool?.remainingPct);
+  let pct7d = clampInt(readPoolWeeklyRemainingPct(activePool));
+  let poolLabel = String(activePool?.poolLabel || activePool?.family || '').trim();
+
+  if (pct5h == null) {
+    for (const p of pools) {
+      const c = clampInt(p?.remainingPct);
+      if (c != null) {
+        pct5h = c;
+        if (!poolLabel) poolLabel = String(p?.poolLabel || p?.family || '').trim();
+        break;
+      }
+    }
+  }
+
+  if (pct7d == null) {
+    const wkCand = clampInt(weekly?.remainingPct);
+    if (wkCand != null) {
+      pct7d = wkCand;
+    } else {
+      for (const p of pools) {
+        const c = clampInt(readPoolWeeklyRemainingPct(p));
+        if (c != null) {
+          pct7d = c;
+          break;
+        }
+      }
+    }
+  }
+
+  return { pct5h, pct7d, poolLabel };
+}
+
+/**
  * 使用最大余数法（Hamilton 方法）将各非零分桶等比缩放至目标整数总和，
  * 保证 0 值通道绝不被凭空分配余数，且缩放后各分桶之和精确等于 `targetTotal`。
  *
@@ -898,7 +951,7 @@ function scaleBucketsExact(buckets, keys, targetTotal) {
   }
   return out;
 }
-return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact };
+return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, resolveDualQuotaSlotData, scaleBucketsExact };
 })();
 
 // --- shared/window-bridge-protocol.mjs ---
@@ -1484,6 +1537,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
   'capMetric.cache_hit': '缓存命中率 (%)',
   'capMetric.session_tokens': '会话总 Token',
   'capMetric.quota_auto': '自动紧俏额度',
+  'capMetric.quota_dual': '5h & 7d 双额度条',
   'capMetric.gemini_5h': 'Gemini 5h 额度',
   'capMetric.gemini_weekly': 'Gemini 周额度',
   'capMetric.argon_weekly': 'Argon 周额度',
@@ -2515,6 +2569,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
   'capMetric.cache_hit': 'Cache Hit Rate (%)',
   'capMetric.session_tokens': 'Session Tokens',
   'capMetric.quota_auto': 'Auto Tightest Quota',
+  'capMetric.quota_dual': '5h & 7d Dual Bars',
   'capMetric.gemini_5h': 'Gemini 5h Quota',
   'capMetric.gemini_weekly': 'Gemini Weekly Quota',
   'capMetric.argon_weekly': 'Argon Weekly Quota',
@@ -20683,6 +20738,46 @@ function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumference)
     };
   }
 
+  if (metricKey === 'quota_dual') {
+    const dual = slotCtx.hasTelemetry ? resolveDualQuotaSlotData(slotCtx.quotas) : null;
+    const pct5h = dual?.pct5h ?? null;
+    const pct7d = dual?.pct7d ?? null;
+    const valid5h = pct5h != null && Number.isFinite(pct5h);
+    const valid7d = pct7d != null && Number.isFinite(pct7d);
+    const minPct =
+      valid5h && valid7d ? Math.min(pct5h, pct7d) : valid5h ? pct5h : valid7d ? pct7d : null;
+    const isDanger = minPct != null && minPct <= 15;
+    const isWarn = minPct != null && !isDanger && minPct <= 30;
+    const toneFor = (v) =>
+      v == null ? 'tone-muted' : v <= 15 ? 'tone-danger' : v <= 30 ? 'tone-warn' : 'tone-good';
+    return {
+      hidden: false,
+      kind: 'dual_bars',
+      metric: 'quota_dual',
+      segClass: 'wm-cap-slot wm-seg-quota-dual',
+      textClass: 'wm-slot-text',
+      showRing: false,
+      dashOffset: ringCircumference,
+      text: '',
+      dual5h: {
+        pct: valid5h ? pct5h : 0,
+        valid: valid5h,
+        text: valid5h ? `${pct5h}%` : '--%',
+        toneClass: toneFor(valid5h ? pct5h : null),
+      },
+      dual7d: {
+        pct: valid7d ? pct7d : 0,
+        valid: valid7d,
+        text: valid7d ? `${pct7d}%` : '--%',
+        toneClass: toneFor(valid7d ? pct7d : null),
+      },
+      toneClass: isDanger ? 'tone-danger' : isWarn ? 'tone-warn' : '',
+      running: false,
+      warn: isWarn,
+      danger: isDanger,
+    };
+  }
+
   const quotaSum = !slotCtx.hasTelemetry
     ? null
     : metricKey === 'quota_auto'
@@ -25762,6 +25857,17 @@ function createCapsuleSlotNode(slotIndex, initialMetric) {
   const isNone = initialMetric === 'none';
   const isCtx = initialMetric === 'context';
   const prefixSpan = h('span', { className: 'wm-slot-prefix' });
+  const createDualRow = (labelText) => {
+    const lbl = h('span', { className: 'wm-dual-lbl', text: labelText });
+    const fill = h('span', { className: 'wm-dual-fill', style: 'width:0%' });
+    const track = h('span', { className: 'wm-dual-track' }, [fill]);
+    const pct = h('span', { className: 'wm-dual-pct', text: '--%' });
+    const row = h('span', { className: 'wm-dual-row' }, [lbl, track, pct]);
+    return { row, fill, pct };
+  };
+  const dual5hRow = createDualRow('5h');
+  const dual7dRow = createDualRow('7d');
+  const dualEl = h('span', { className: 'wm-dual-stack' }, [dual5hRow.row, dual7dRow.row]);
   const textSpan = h('span', {
     className: isCtx ? 'wm-slot-text wm-ctx-pct' : 'wm-slot-text',
     text: isNone
@@ -25800,8 +25906,12 @@ function createCapsuleSlotNode(slotIndex, initialMetric) {
     ringFill,
     prefixSpan,
     textSpan,
+    dualEl,
+    dual5hRow,
+    dual7dRow,
     ringMounted: isCtx,
     prefixMounted: false,
+    dualMounted: false,
     heldTtft: null,
   };
 }
@@ -25870,9 +25980,31 @@ function syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCtx) {
       pres.toneClass || (pres.danger ? 'tone-danger' : pres.warn ? 'tone-warn' : '');
     const fullSegClass = `${pres.segClass}${pres.running ? ' state-running' : ''}${toneCls ? ` ${toneCls}` : ''}`;
     patchAttr(slot.el, 'class', fullSegClass);
-    const fullTextClass = `${pres.textClass}${toneCls ? ` ${toneCls}` : ''}`;
-    patchAttr(slot.textSpan, 'class', fullTextClass);
-    patchCapsuleOdometerText(slot.textSpan, pres.text, { resetKey: pres.metric });
+
+    if (pres.kind === 'dual_bars') {
+      if (!slot.dualMounted) {
+        slot.textSpan.remove();
+        slot.el.appendChild(slot.dualEl);
+        slot.dualMounted = true;
+      }
+      const syncDualRow = (rowRefs, data) => {
+        const pctVal = data?.valid ? Math.max(0, Math.min(100, Number(data.pct))) : 0;
+        rowRefs.fill.style.width = `${pctVal}%`;
+        patchAttr(rowRefs.row, 'class', `wm-dual-row ${data?.toneClass || 'tone-muted'}`);
+        patchText(rowRefs.pct, data?.text || '--%');
+      };
+      syncDualRow(slot.dual5hRow, pres.dual5h);
+      syncDualRow(slot.dual7dRow, pres.dual7d);
+    } else {
+      if (slot.dualMounted) {
+        slot.dualEl.remove();
+        slot.el.appendChild(slot.textSpan);
+        slot.dualMounted = false;
+      }
+      const fullTextClass = `${pres.textClass}${toneCls ? ` ${toneCls}` : ''}`;
+      patchAttr(slot.textSpan, 'class', fullTextClass);
+      patchCapsuleOdometerText(slot.textSpan, pres.text, { resetKey: pres.metric });
+    }
 
     if (pres.showRing) {
       slot.ringFill.setAttribute('stroke-dashoffset', String(pres.dashOffset));
@@ -32375,6 +32507,16 @@ function formatCliPreviewSlot(slotKey, slotCtx, isEn) {
         text: `${pct}%`,
         tone: 'good',
         pillPct: pct,
+      };
+    }
+    case 'quota_dual': {
+      const p5 = quotaPct('gemini_5h', 78);
+      const p7 = quotaPct('gemini_weekly', 64);
+      return {
+        prefix: '',
+        text: `5h ${p5}% | 7d ${p7}%`,
+        tone: 'good',
+        pillPct: Math.min(p5, p7),
       };
     }
     case 'gemini_5h': {

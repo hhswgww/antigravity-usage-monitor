@@ -26,6 +26,7 @@ import {
   formatCompactCapsuleTtft,
   hasArgonWeeklyQuotaPool,
   resolveCapsuleQuotaSlotPct,
+  resolveDualQuotaSlotData,
 } from '../../shared/telemetry-display-rules.mjs';
 
 export {
@@ -375,6 +376,46 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
       running: false,
       warn: false,
       danger: false,
+    };
+  }
+
+  if (metricKey === 'quota_dual') {
+    const dual = slotCtx.hasTelemetry ? resolveDualQuotaSlotData(slotCtx.quotas) : null;
+    const pct5h = dual?.pct5h ?? null;
+    const pct7d = dual?.pct7d ?? null;
+    const valid5h = pct5h != null && Number.isFinite(pct5h);
+    const valid7d = pct7d != null && Number.isFinite(pct7d);
+    const minPct =
+      valid5h && valid7d ? Math.min(pct5h, pct7d) : valid5h ? pct5h : valid7d ? pct7d : null;
+    const isDanger = minPct != null && minPct <= 15;
+    const isWarn = minPct != null && !isDanger && minPct <= 30;
+    const toneFor = (v) =>
+      v == null ? 'tone-muted' : v <= 15 ? 'tone-danger' : v <= 30 ? 'tone-warn' : 'tone-good';
+    return {
+      hidden: false,
+      kind: 'dual_bars',
+      metric: 'quota_dual',
+      segClass: 'wm-cap-slot wm-seg-quota-dual',
+      textClass: 'wm-slot-text',
+      showRing: false,
+      dashOffset: ringCircumference,
+      text: '',
+      dual5h: {
+        pct: valid5h ? pct5h : 0,
+        valid: valid5h,
+        text: valid5h ? `${pct5h}%` : '--%',
+        toneClass: toneFor(valid5h ? pct5h : null),
+      },
+      dual7d: {
+        pct: valid7d ? pct7d : 0,
+        valid: valid7d,
+        text: valid7d ? `${pct7d}%` : '--%',
+        toneClass: toneFor(valid7d ? pct7d : null),
+      },
+      toneClass: isDanger ? 'tone-danger' : isWarn ? 'tone-warn' : '',
+      running: false,
+      warn: isWarn,
+      danger: isDanger,
     };
   }
 

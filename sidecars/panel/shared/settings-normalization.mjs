@@ -31,6 +31,7 @@ export const TOPBAR_SLOT_KEYS = Object.freeze([
   'argon_weekly',
   'claude_5h',
   'claude_weekly',
+  'quota_dual',
 ]);
 
 export const DEFAULT_TOPBAR_SLOTS = Object.freeze(['tps', 'ttft', 'context']);

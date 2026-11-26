@@ -130,6 +130,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'capMetric.cache_hit': '缓存命中率 (%)',
   'capMetric.session_tokens': '会话总 Token',
   'capMetric.quota_auto': '自动紧俏额度',
+  'capMetric.quota_dual': '5h & 7d 双额度条',
   'capMetric.gemini_5h': 'Gemini 5h 额度',
   'capMetric.gemini_weekly': 'Gemini 周额度',
   'capMetric.argon_weekly': 'Argon 周额度',

@@ -166,6 +166,16 @@ function formatCliPreviewSlot(slotKey, slotCtx, isEn) {
         pillPct: pct,
       };
     }
+    case 'quota_dual': {
+      const p5 = quotaPct('gemini_5h', 78);
+      const p7 = quotaPct('gemini_weekly', 64);
+      return {
+        prefix: '',
+        text: `5h ${p5}% | 7d ${p7}%`,
+        tone: 'good',
+        pillPct: Math.min(p5, p7),
+      };
+    }
     case 'gemini_5h': {
       const pct = quotaPct('gemini_5h', 64);
       return {

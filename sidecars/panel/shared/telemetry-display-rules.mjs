@@ -235,6 +235,58 @@ export function resolveCapsuleQuotaSlotPct(quotas, slotKey) {
 }
 
 /**
+ * 解析当前活跃模型池（或兜底池）的 5h 与 7d（周）双窗口剩余百分比，用于顶栏双微缩进度条展示。
+ *
+ * @param {object|null|undefined} quotas
+ * @returns {{ pct5h: number|null, pct7d: number|null, poolLabel: string }}
+ */
+export function resolveDualQuotaSlotData(quotas) {
+  if (!quotas || typeof quotas !== 'object') {
+    return { pct5h: null, pct7d: null, poolLabel: '' };
+  }
+  const activePool = quotas.activePool || null;
+  const weekly = quotas.weekly || null;
+  const pools = Array.isArray(quotas.pools) ? quotas.pools : [];
+
+  const clampInt = (v) =>
+    v != null && Number.isFinite(Number(v))
+      ? Math.max(0, Math.min(100, Math.round(Number(v))))
+      : null;
+
+  let pct5h = clampInt(activePool?.remainingPct);
+  let pct7d = clampInt(readPoolWeeklyRemainingPct(activePool));
+  let poolLabel = String(activePool?.poolLabel || activePool?.family || '').trim();
+
+  if (pct5h == null) {
+    for (const p of pools) {
+      const c = clampInt(p?.remainingPct);
+      if (c != null) {
+        pct5h = c;
+        if (!poolLabel) poolLabel = String(p?.poolLabel || p?.family || '').trim();
+        break;
+      }
+    }
+  }
+
+  if (pct7d == null) {
+    const wkCand = clampInt(weekly?.remainingPct);
+    if (wkCand != null) {
+      pct7d = wkCand;
+    } else {
+      for (const p of pools) {
+        const c = clampInt(readPoolWeeklyRemainingPct(p));
+        if (c != null) {
+          pct7d = c;
+          break;
+        }
+      }
+    }
+  }
+
+  return { pct5h, pct7d, poolLabel };
+}
+
+/**
  * 使用最大余数法（Hamilton 方法）将各非零分桶等比缩放至目标整数总和，
  * 保证 0 值通道绝不被凭空分配余数，且缩放后各分桶之和精确等于 `targetTotal`。
  *

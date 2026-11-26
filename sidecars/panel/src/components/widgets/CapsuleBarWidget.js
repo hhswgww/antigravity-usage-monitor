@@ -353,6 +353,17 @@ export function createCapsuleSlotNode(slotIndex, initialMetric) {
   const isNone = initialMetric === 'none';
   const isCtx = initialMetric === 'context';
   const prefixSpan = h('span', { className: 'wm-slot-prefix' });
+  const createDualRow = (labelText) => {
+    const lbl = h('span', { className: 'wm-dual-lbl', text: labelText });
+    const fill = h('span', { className: 'wm-dual-fill', style: 'width:0%' });
+    const track = h('span', { className: 'wm-dual-track' }, [fill]);
+    const pct = h('span', { className: 'wm-dual-pct', text: '--%' });
+    const row = h('span', { className: 'wm-dual-row' }, [lbl, track, pct]);
+    return { row, fill, pct };
+  };
+  const dual5hRow = createDualRow('5h');
+  const dual7dRow = createDualRow('7d');
+  const dualEl = h('span', { className: 'wm-dual-stack' }, [dual5hRow.row, dual7dRow.row]);
   const textSpan = h('span', {
     className: isCtx ? 'wm-slot-text wm-ctx-pct' : 'wm-slot-text',
     text: isNone
@@ -391,8 +402,12 @@ export function createCapsuleSlotNode(slotIndex, initialMetric) {
     ringFill,
     prefixSpan,
     textSpan,
+    dualEl,
+    dual5hRow,
+    dual7dRow,
     ringMounted: isCtx,
     prefixMounted: false,
+    dualMounted: false,
     heldTtft: null,
   };
 }
@@ -461,9 +476,31 @@ export function syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCt
       pres.toneClass || (pres.danger ? 'tone-danger' : pres.warn ? 'tone-warn' : '');
     const fullSegClass = `${pres.segClass}${pres.running ? ' state-running' : ''}${toneCls ? ` ${toneCls}` : ''}`;
     patchAttr(slot.el, 'class', fullSegClass);
-    const fullTextClass = `${pres.textClass}${toneCls ? ` ${toneCls}` : ''}`;
-    patchAttr(slot.textSpan, 'class', fullTextClass);
-    patchCapsuleOdometerText(slot.textSpan, pres.text, { resetKey: pres.metric });
+
+    if (pres.kind === 'dual_bars') {
+      if (!slot.dualMounted) {
+        slot.textSpan.remove();
+        slot.el.appendChild(slot.dualEl);
+        slot.dualMounted = true;
+      }
+      const syncDualRow = (rowRefs, data) => {
+        const pctVal = data?.valid ? Math.max(0, Math.min(100, Number(data.pct))) : 0;
+        rowRefs.fill.style.width = `${pctVal}%`;
+        patchAttr(rowRefs.row, 'class', `wm-dual-row ${data?.toneClass || 'tone-muted'}`);
+        patchText(rowRefs.pct, data?.text || '--%');
+      };
+      syncDualRow(slot.dual5hRow, pres.dual5h);
+      syncDualRow(slot.dual7dRow, pres.dual7d);
+    } else {
+      if (slot.dualMounted) {
+        slot.dualEl.remove();
+        slot.el.appendChild(slot.textSpan);
+        slot.dualMounted = false;
+      }
+      const fullTextClass = `${pres.textClass}${toneCls ? ` ${toneCls}` : ''}`;
+      patchAttr(slot.textSpan, 'class', fullTextClass);
+      patchCapsuleOdometerText(slot.textSpan, pres.text, { resetKey: pres.metric });
+    }
 
     if (pres.showRing) {
       slot.ringFill.setAttribute('stroke-dashoffset', String(pres.dashOffset));
