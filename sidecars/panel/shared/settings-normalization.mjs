@@ -34,7 +34,7 @@ export const TOPBAR_SLOT_KEYS = Object.freeze([
   'quota_dual',
 ]);
 
-export const DEFAULT_TOPBAR_SLOTS = Object.freeze(['tps', 'ttft', 'context']);
+export const DEFAULT_TOPBAR_SLOTS = Object.freeze(['context', 'ttft', 'tps', 'quota_dual']);
 export const MIN_TOPBAR_SLOTS = 1;
 export const MAX_TOPBAR_SLOTS = 5;
 
